@@ -1,0 +1,15 @@
+# Tested on Windows, Python 3.13.12 (CPU).
+numpy==2.4.6
+Pillow==12.2.0
+opencv-python==5.1.0.95
+PyMuPDF==1.27.2.3
+openpyxl==3.1.5
+scipy==1.17.1
+scikit-image==0.26.0
+PyYAML==6.0.3
+shapely==2.1.2
+tqdm==4.67.3
+rapidocr_onnxruntime==1.2.3
+rapidocr==3.10.1
+onnxruntime==1.32.0
+torch==2.11.0

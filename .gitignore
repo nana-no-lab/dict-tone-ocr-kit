@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+project.yaml
+runs/
+engine/pages/
+engine/pilot/batches/
+engine/pilot/debug/
+engine/pilot/output/prose_entries/
+engine/pilot/output/bh_*
+*.tmp

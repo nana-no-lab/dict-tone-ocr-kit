@@ -1,0 +1,6 @@
+# Copy to project.yaml and adjust paths (relative paths resolve from this file).
+engine_dir: engine/pilot      # bundled OCR engine scripts
+pages_dir: engine/pages       # page renders named pdf{n+47}_printed{n}.png; created by render step
+output_dir: runs              # batch outputs go under runs/<name>/
+# pdf: /path/to/your/book.pdf # optional: original PDF used by the render step when pages are missing
+# python: /path/to/python     # optional interpreter override

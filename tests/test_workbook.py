@@ -12,7 +12,7 @@ except ImportError:
 class WorkbookTests(unittest.TestCase):
     def test_write_table_and_notes(self):
         from openpyxl import Workbook, load_workbook
-        from dict_ocr_kit.workbook import write_notes, write_table
+        from dict_tone_ocr_kit.workbook import write_notes, write_table
 
         wb = Workbook()
         ws = wb.active

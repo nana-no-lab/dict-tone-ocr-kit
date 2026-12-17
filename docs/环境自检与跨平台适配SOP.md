@@ -30,17 +30,17 @@ dictocr --help
 
 ## 3. 配置 `project.yaml` 的顺序
 1. `cp project.example.yaml project.yaml`。
-2. 先填 `engine_dir`（默认 `engine/pilot`）、`output_dir`（如 `runs`）。
+2. 可直接不建配置文件：`dictocr doctor --pdf /abs/book.pdf`（或 `--pages-dir /abs/pages`）使用安装包内置引擎；若要自定义引擎/路径，再填 `project.yaml` 的 `engine_dir`/`output_dir`。
 3. 有渲染页：`pages_dir: /abs/path/to/pages`；只有 PDF：`pdf: /abs/path/to/book.pdf`（render 阶段会生成到 `pages_dir`）。
-4. `python -m pip install -r requirements.txt && python -m pip install -e ".[cli]"`。
-5. `dictocr doctor --config project.yaml` 必须显示 `RESULT: OK`，并检查打印出的 `os`/`python` 是否是你以为的环境。
+4. 安装（一行）：`python -m pip install "dict-tone-ocr-kit @ git+https://github.com/nana-no-lab/dict-tone-ocr-kit.git"`（或 Release wheel）。
+5. `dictocr doctor --pdf /abs/book.pdf`（或 `--pages-dir ...`）必须显示 `RESULT: OK`，并检查打印出的 `os`/`python` 是否是你以为的环境。
 
 ## 4. 必做的验收闸门
 ```bash
 python -m unittest discover -s tests -q        # 期望 17 项通过
 dictocr doctor --config project.yaml           # 期望 RESULT: OK
 # 把 A-B 换成你的书里连续样例页
-dictocr run --config project.yaml --pages A-B --name check --no-overlay
+dictocr run --pages A-B --name check --pdf /abs/book.pdf --no-overlay
 dictocr verify --draft runs/check/check_draft.csv
 dictocr export --draft runs/check/check_draft.csv --outdir runs/check/export
 ```

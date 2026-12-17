@@ -1,6 +1,6 @@
 import unittest
 
-from dict_ocr_kit.status import (
+from dict_tone_ocr_kit.status import (
     STATUS_CN_NO_IPA,
     STATUS_FULL,
     STATUS_FULL_UNCERTAIN,

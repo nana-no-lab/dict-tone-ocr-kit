@@ -1,11 +1,12 @@
 ---
 name: yue-dict-ocr-pipeline
-description: 把中文方言词典正文印刷页批量转成可审计五字段词条表（序号/页数/首字音节/词语音标/词语中文），生成纯净调值分类表、音节表和复核清单。
+description: 调符识别驱动的中文方言词典正文 OCR：识别特殊印刷的调符（五度调值符号），并联动 IPA 音节、中文词目，批量生成可审计五字段词条表、调值分类表、音节表和复核清单。
 ---
 
-# 词典正文 OCR 五字段流程
+# 调符识别驱动的词典正文 OCR 五字段流程
 
 ## 目标与输出
+- **核心能力：调符识别。** 识别词典里特殊印刷的五度调符形状，输出首字调值（21/22/23/33/35/53/55 及连写），再联动 IPA 基字与中文词目。
 - 输入：使用者自己的原书 PDF 或已渲染页面。页面命名与 PDF 页偏移采用当前 profile 的约定（当前引擎默认渲染为 1155×1896 灰度、文件名 `pdf{n+47}_printed{n}.png`，n 为原书印刷页码）；**不同书的正文起始页和 PDF 偏移不同，以当前 profile/SOP 为准，不假定固定的起始页**。
 - 输出：`draft` 草稿 CSV/JSON；`export/` 下详细底稿 `draft.xlsx`、读表版 `clean_tone.xlsx`、可选人工复核清单 `review.xlsx`。
 - 不包含原书数据、扫描页、裁图或模型训练；不替使用者公开发布原书内容。
@@ -13,28 +14,27 @@ description: 把中文方言词典正文印刷页批量转成可审计五字段�
 
 ## 开始前检查
 若不确定当前机器环境（非 Windows、非 Python 3.13、没有现成依赖），先按 `docs/环境自检与跨平台适配SOP.md` 探测并配置，不要盲目执行。
-1. 在工作目录 `dict-ocr-kit/` 安装依赖：
+1. 一行安装（无需源码；已含调符模型/引擎/模板/Skill/文档）：
    ```bash
-   python -m pip install -r requirements.txt
-   python -m pip install -e ".[cli]"
+   python -m pip install "dict-tone-ocr-kit @ git+https://github.com/nana-no-lab/dict-tone-ocr-kit.git"
+   # 或从 GitHub Release 安装 wheel：
+   # python -m pip install https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/download/v0.1.0/dict_tone_ocr_kit-0.1.0-py3-none-any.whl
    ```
-2. 复制配置并填路径：
+2. 准备使用者自己的书 PDF 或已渲染页面（原书数据不在安装包中）。不需要下载/克隆源码。
+3. 环境与输入检查（把路径换成实际路径；已有渲染页时用 `--pages-dir` 代替 `--pdf`）：
    ```bash
-   cp project.example.yaml project.yaml
+   dictocr doctor --pdf /abs/path/your_book.pdf
    ```
-   `project.yaml`：`pages_dir` 放已渲染页面（或 `pdf` 填原书 PDF，由 render 阶段生成页面）；`output_dir` 指定产物根目录。相对路径相对配置文件目录。
-3. 环境检查：
-   ```bash
-   dictocr doctor --config project.yaml
-   ```
-   必须 `RESULT: OK`；同时看第一行打印的 OS/Python 是否为预期环境。若 `MISSING`，按提示装依赖或改路径；若 Python 版本/系统不同，先按环境 SOP 建虚拟环境并跑单测+小样验证；缺 PDF/页面先向使用者要文件，不要伪造。
+   必须 `RESULT: OK`；同时看第一行打印的 OS/Python 是否为预期环境。若 `MISSING`，按提示装依赖或改路径；若 Python 版本/系统不同，先按环境 SOP 验证；缺 PDF/页面先向使用者要文件，不要伪造。
+4. 查看/复制操作手册与文档：`dictocr skill --print` 或 `dictocr skill --out ./my_ai_workspace`。
 
 ## 操作步骤
 
 ### 1. 小样试跑（先 3–5 页）
 先把下文的 `A-B` 换成你书上 3–5 个有代表性的连续印刷页（例如某书可以是 `21-25`，以实际为准）。
 ```bash
-dictocr run --config project.yaml --pages A-B --name pilot --no-overlay
+dictocr run --pages A-B --name pilot --pdf /abs/path/your_book.pdf --no-overlay
+# 已有渲染页时把 --pdf ... 换成 --pages-dir /abs/path/pages
 dictocr verify --draft runs/pilot/pilot_draft.csv
 dictocr export --draft runs/pilot/pilot_draft.csv --outdir runs/pilot/export
 ```
@@ -45,7 +45,8 @@ dictocr export --draft runs/pilot/pilot_draft.csv --outdir runs/pilot/export
 ### 2. 连续页段运行
 把 `A-B` 换成你要处理的连续页码范围（不是书里固定从哪页开始；只跑实际有正文的页）。
 ```bash
-dictocr run --config project.yaml --pages A-B --name fullbook --no-overlay
+dictocr run --pages A-B --name fullbook --pdf /abs/path/your_book.pdf --no-overlay
+# 已有渲染页时把 --pdf ... 换成 --pages-dir /abs/path/pages
 ```
 - 连续页段一次跑，保证跨页续文正确；**不要把连续正文拆成互不相连的多个 `run` 做上游再硬拼**。
 - 大范围耗时较长，放后台；定期看 `runs/fullbook/logs/` 与 `manifest.json`，不要反复重启已正常推进的任务。

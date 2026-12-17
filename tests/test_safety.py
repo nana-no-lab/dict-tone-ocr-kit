@@ -1,6 +1,6 @@
 import unittest
 
-from dict_ocr_kit.safety import complete_auto, safe_call, safe_predict
+from dict_tone_ocr_kit.safety import complete_auto, safe_call, safe_predict
 
 
 class SafetyTests(unittest.TestCase):

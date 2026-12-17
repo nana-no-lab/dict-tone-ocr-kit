@@ -3,18 +3,44 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dict-ocr-kit"
+name = "dict-tone-ocr-kit"
 version = "0.1.0"
-description = "Small, tested helpers for building auditable dictionary OCR draft tables and workbooks."
+description = "Tone-glyph-aware OCR toolkit for Chinese dialect dictionaries: tone-mark recognition, IPA, five-field tables, CLI and AI skill."
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+  "numpy>=2.0",
+  "Pillow>=10",
+  "opencv-python>=4.8",
+  "PyMuPDF>=1.24",
+  "openpyxl>=3.1",
+  "PyYAML>=6",
+  "scipy>=1.11",
+  "scikit-image>=0.22",
+  "shapely>=2.0",
+  "tqdm>=4.60",
+  "rapidocr_onnxruntime>=1.2",
+  "rapidocr>=3.0",
+  "onnxruntime>=1.17",
+  "torch>=2.2",
+]
 
 [project.optional-dependencies]
 excel = ["openpyxl>=3.1"]
 cli = ["openpyxl>=3.1", "PyYAML>=6"]
 
 [project.scripts]
-dictocr = "dict_ocr_kit.cli:main"
+dictocr = "dict_tone_ocr_kit.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+dict_tone_ocr_kit = [
+  "assets/engine/pilot/*.py",
+  "assets/engine/pilot/output/templates/*",
+  "assets/ToneGlyph/toneglyph/*.py",
+  "assets/ToneGlyph/toneglyph/models/*",
+  "assets/音节表识别/output/*",
+  "assets/skills/yue-dict-ocr-pipeline/*.md",
+  "assets/docs/*.md",
+]

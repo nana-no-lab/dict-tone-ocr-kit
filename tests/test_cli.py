@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from dict_ocr_kit.cli import main
+from dict_tone_ocr_kit.cli import main
 
 
 def write_sample_draft(path: Path):

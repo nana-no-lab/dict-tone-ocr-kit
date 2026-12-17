@@ -1,6 +1,6 @@
 import unittest
 
-from dict_ocr_kit.geometry import (
+from dict_tone_ocr_kit.geometry import (
     find_close_bracket_candidates,
     find_opening_bracket_index,
     recover_tiny_ipa_end,

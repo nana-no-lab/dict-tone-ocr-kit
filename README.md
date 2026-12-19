@@ -1,5 +1,9 @@
 # dict-tone-ocr-kit｜调符识别驱动的词典 OCR 工具包
 
+[![安装 v0.1.1](https://img.shields.io/badge/install-v0.1.1-blue)](https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/tag/v0.1.1) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Python 3.13](https://img.shields.io/badge/python-3.13-blue)](requirements.txt)
+
+**→ [点击下载安装 v0.1.1（wheel 安装包）](https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/tag/v0.1.1) ｜ [AI 操作手册 SKILL](skills/yue-dict-ocr-pipeline/SKILL.md) ｜ [验收与已知局限](docs/验收清单与报告.md)**
+
 **核心能力：识别方言词典里特殊印刷的「调符」（五度调值符号），并联动 IPA 音节、中文词目，把印刷页整理成可审计的五字段表。**
 
 面向中文方言词典正文：批量生成五字段词条表（序号、页数、首字音节、词语音标、词语中文）、按首调值分类的读表工作簿、音节表和可选人工复核清单。

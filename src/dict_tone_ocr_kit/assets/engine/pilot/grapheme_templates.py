@@ -9,6 +9,7 @@ No page6/7 labels tune the templates or thresholds; they are only used for indep
 """
 from __future__ import annotations
 from collections import Counter
+import os
 from pathlib import Path
 import numpy as np
 from layout_general import analyze_page
@@ -17,6 +18,9 @@ from toneglyph import ToneGlyph
 from template_lib import ink_patch, match
 from reading_labels import VISUAL_BASE
 from ipa_crosspage_method import VARIANTS
+
+NEWSCAN_A2 = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "") in ("A2", "A3", "A4", "A5")
+NEWSCAN_A5 = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "") == "A5"
 
 HERE = Path(__file__).resolve().parent
 # rime -> (prototype label whose first occurrence is the cleanest source, onset/rime cut x in base crop)
@@ -265,6 +269,22 @@ def compose_candidate(gray, t, rawrec, rime_bank, threshold=0.77, margin_min=0.0
     if cnt:
         onset, votes = cnt.most_common(1)[0]
     rescued_ng = False
+    out["onset_source"] = "raw-coarse"
+    # Round A2: the printed ŋ vs n left-shape gate is meaningful even when raw coarse onsets
+    # agree on "n" (new sharp scan frequently misreads ŋ as n). Apply the unchanged shape
+    # threshold to every ambiguous n/g/0/ŋ-leading token, not only low-vote ones.
+    amb_raws = [s for s in raws if s and s[0] in NG_CONFUSABLE_FIRST and len(s) > 1 and s[1] in VOWELS]
+    if NEWSCAN_A2 and amb_raws and len(amb_raws) >= onset_min_agree and onset != "ŋ":
+        ng_shape, ng_width = _ng_onset_shape(gray, t)
+        out["ng_shape_sim"] = round(ng_shape, 4)
+        out["ng_shape_width"] = ng_width
+        # A5: the 0.60 gate also fires on plain n (C p215 na sim 0.626/0.659; B p1_R_e05 na 0.611;
+        # B p241_L_e02 nɐi 0.623). Keep low-shape rescue only when raw coarse OCR shows g, which
+        # supports ŋ; all-n raw candidates need the stricter 0.70 shape gate.
+        a5_ok = (not NEWSCAN_A5) or ng_shape >= 0.70 or any(s.startswith("g") for s in raws)
+        if ng_shape >= NG_SHAPE_MIN and a5_ok:
+            onset, votes, width, rescued_ng = "ŋ", len(amb_raws), ng_width, True
+            out["onset_source"] = "shape-gated-printed-ng(A2 all ambiguous)"
     if (not cnt) or votes < onset_min_agree:
         # Round7.2 shape-gated rescue for the printed ŋ onset. Only when the normal raw-onset channel
         # did not reach the unchanged 4/5 agreement gate. The left-shape gate against clean printed ŋ
@@ -275,7 +295,8 @@ def compose_candidate(gray, t, rawrec, rime_bank, threshold=0.77, margin_min=0.0
             ng_shape, ng_width = _ng_onset_shape(gray, t)
             out["ng_shape_sim"] = round(ng_shape, 4)
             out["ng_shape_width"] = ng_width
-            if ng_shape >= NG_SHAPE_MIN:
+            a5_ok = (not NEWSCAN_A5) or ng_shape >= 0.70 or any(s.startswith("g") for s in raws)
+            if ng_shape >= NG_SHAPE_MIN and a5_ok:
                 onset, votes, width, rescued_ng = "ŋ", len(ng_raws), ng_width, True
                 out["onset_rescue"] = "shape-gated-printed-ng"
     if onset is None:
@@ -335,6 +356,15 @@ def compose_candidate(gray, t, rawrec, rime_bank, threshold=0.77, margin_min=0.0
     out["vowel_coherent_votes"] = "%d/%d" % (coherent_votes, len(VARIANTS))
     if coherent_votes < 3:
         out.update(status="拒识-待核", candidate="", reason="rime shape hypothesis contradicts raw vowel class: %s" % checks)
+        return out
+    # Round A2: all five raw coarse variants may agree on an -iu final while the rime shape
+    # template hallucinates -in. Do not discard a unanimous u-final raw reading here.
+    if (NEWSCAN_A2 and len(set(raws)) == 1 and len(raws[0]) == len(onset) + 2
+            and raws[0].startswith(onset) and raws[0].endswith("iu") and rime.endswith("n")
+            and sim >= threshold and (sim - second) >= margin_min):
+        out.update(rime=raws[0][len(onset):], composed=raws[0], candidate=raws[0], status="自动通过",
+                   reason="A2 coarse-u-final guard: 5 raw variants agree %r; rime shape %r rejected as n/u confusion" % (raws[0], rime))
+        out["coarse_u_coda_guard"] = "%s: %s -> %s" % (onset, rime, out["rime"])
         return out
     if sim >= threshold and (sim - second) >= margin_min:
         out.update(status="自动通过", candidate=onset + rime, reason="compositional onset+rime template sim>=%.2f margin>=%.2f" % (threshold, margin_min))

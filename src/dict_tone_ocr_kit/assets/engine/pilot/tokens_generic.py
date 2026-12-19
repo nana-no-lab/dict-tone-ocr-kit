@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Generic IPA token extraction + ToneGlyph tone-atom classification (layout-adaptive, multi-page)."""
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
 import cv2
@@ -12,8 +13,16 @@ from layout_general import HERE, INK_T
 sys.path.insert(0, str(HERE.parent.parent / "ToneGlyph"))
 from toneglyph import ToneGlyph
 
-GAP_SPLIT = 12
-TONE_MIN_CONF = 0.90
+NEWSCAN_PROFILE_NAME = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "")
+# A4: split an 11 px ink-column gap (p1_R_e02 ka|tsa was merged at the legacy 12 px threshold)
+# and drop <=5 px no-tone specks (p402_L_e02.2). A1-A3 keep the original 12 px behavior.
+GAP_SPLIT = 11 if NEWSCAN_PROFILE_NAME in ("A4", "A5") else 12
+# Opt-in new-scan calibration profile A1 (legacy default stays 0.90 / k=9..14):
+# high-resolution glyphs are slightly sharper, so the compound-tone atoms can lose a few
+# confidence points; 0.89 recovers them while the only dev atom at 0.884 stays low.
+NEWSCAN_PROFILE = NEWSCAN_PROFILE_NAME in ("A1", "A2", "A3", "A4", "A5")
+NEWSCAN_A4 = NEWSCAN_PROFILE_NAME in ("A4", "A5")
+TONE_MIN_CONF = 0.89 if NEWSCAN_PROFILE else 0.90
 TONE_AREA_RANGE = (40, 90)
 TONE_DENSITY_MAX = 0.55
 
@@ -97,7 +106,7 @@ def extract_tokens(pg, tg):
                         base_x1 = c[0] - 1
                     elif c[2] >= 20 and c[4] >= 100:
                         votes = []
-                        for k in range(9, 15):
+                        for k in (range(10, 15) if NEWSCAN_PROFILE else range(9, 15)):
                             arr = im[a:b + 1, tx1 - k + 1:tx1 + 1]
                             p = _safe_predict(tg, arr)
                             votes.append({"k": k, "label": p.label, "conf": round(float(p.confidence), 4)})
@@ -117,7 +126,10 @@ def extract_tokens(pg, tg):
                                   "probs": {k: round(float(v), 4) for k, v in pr.probabilities.items()}})
                 tone_str = "-".join(t["label"] for t in tlist)
                 tone_conf = float(min(t["conf"] for t in tlist)) if tlist else 0.0
-            tok = {"no": r["no"], "col": r["col"], "band": r["band"], "tok": ti + 1, "a": int(a), "b": int(b), "tx0": int(tx0), "tx1": int(tx1),
+            # A4 only: a <=5 px token with no tone evidence is an isolated scan speck, not a syllable.
+            if NEWSCAN_A4 and tx1 - tx0 + 1 <= 5 and not tone_atoms and not slice_info:
+                continue
+            tok = {"no": r["no"], "col": r["col"], "band": r["band"], "tok": len(rtoks) + 1, "a": int(a), "b": int(b), "tx0": int(tx0), "tx1": int(tx1),
                    "base_x0": int(tx0), "base_x1": int(base_x1), "tone_atoms": tlist, "tone_str": tone_str, "tone_conf": tone_conf,
                    "tone_status": tone_status, "tone_method": method}
             rtoks.append(tok); all_tokens.append(tok)

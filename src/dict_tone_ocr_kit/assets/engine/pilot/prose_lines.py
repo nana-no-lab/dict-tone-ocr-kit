@@ -156,6 +156,15 @@ def detect_columns(gray, thr=170):
             j += 1
         cols = [left, right]
     else:
+        # A5 long-tail layout fallback: some dense pages have a near-zero gutter (e.g. p30:
+        # columns touch after the thin gutter rule is removed), so no >=16 px candidate exists.
+        # Only when the previous code would fail, split at the narrow blank nearest page centre.
+        if os.environ.get("DICTOCR_NEWSCAN_PROFILE", "") in ("A5",) and len(all_runs) >= 2:
+            near = [(abs(gaps[i][2] - W / 2.0), gaps[i][1], i) for i in range(len(gaps)) if abs(gaps[i][2] - W / 2.0) < 0.10 * W]
+            if near:
+                _, _, k = min(near)
+                cols = [(all_runs[0][0], runs[k][1]), (runs[k + 1][0], all_runs[-1][1])]
+                return {'L': cols[0], 'R': cols[1]}
         # Dense-page fallback (also the previous behaviour): merge small gaps and take the two widest.
         clusters = []
         for a, b in all_runs:

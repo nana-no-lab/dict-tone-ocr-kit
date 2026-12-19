@@ -21,13 +21,16 @@ Outputs in --out-dir: prose_entries_summary.json/.csv, <entries-subdir>/*.png cr
 prose_p{n}_annotated.png, _anchor_fallback_diagnostics.json.
 """
 from __future__ import annotations
-import argparse, csv, json, re, sys
+import argparse, csv, json, os, re, sys
 from collections import Counter, OrderedDict
 from pathlib import Path
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 from prose_lines import load_gray, detect_columns
 HERE = Path(__file__).resolve().parent
+# A3 introduced empty-bracket anchors on exposed B diagnosis; A2 stays at its original frozen behavior.
+# A4 inherits A3.
+EMPTY_BRACKET_ANCHOR = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "") in ("A3", "A4", "A5")
 OUT = HERE / 'output'; DEBUG = HERE / 'debug'
 ENTRY_OUT = OUT / 'prose_entries'; ENTRY_OUT.mkdir(parents=True, exist_ok=True)
 
@@ -94,7 +97,7 @@ def classify_lines(gray, rec, fallback_log=None):
             if centered:
                 role = 'centered_heading'; cur = None   # closes previous entry; later lines cannot belong to it
             else:
-                m = re.match(r'^【([^】]{1,16})】', raw)
+                m = re.match(r'^【([^】]{0,16})】' if EMPTY_BRACKET_ANCHOR else r'^【([^】]{1,16})】', raw)
                 if edge_model is not None:
                     mid_y = (l['y0'] + l['y1']) / 2.0
                     effective_delta = l['x0'] - (edge_model[0] * mid_y + edge_model[1])
@@ -181,7 +184,7 @@ def run_page(n, write_images=True, lines_cache=None, out_dir=None, entry_subdir=
     for key, grp in groups.items():
         if not key.startswith(('L_', 'R_')) or key.endswith('_orphan') or key.endswith('_headings'): continue
         ls = grp['lines']; first = ls[0]; raw = first['ocr_raw']; col = grp['col']
-        m = re.match(r'^【([^】]{1,16})】', raw.strip())
+        m = re.match(r'^【([^】]{0,16})】' if EMPTY_BRACKET_ANCHOR else r'^【([^】]{1,16})】', raw.strip())
         if m:
             head_ocr = m.group(1)
         elif '】' in raw.strip()[:17] and '【' not in raw.strip()[:17]:

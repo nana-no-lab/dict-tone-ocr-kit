@@ -6,6 +6,21 @@
 
 当前实现针对两栏、带调符/IPA 的示例词典正文版式；它不是通用 OCR，换书、换字体或版式前需按 `skills/yue-dict-ocr-pipeline/SKILL.md` 做样例校准。
 
+## 当前表现与局限（实测口径）
+
+以 300dpi 扫描源重跑整本书的混版实测（**自动门通过率，不是人工确权准确率**）：
+
+| 环节 | 自动通过 |
+|---|---|
+| 调符（本项目核心：五度调值符号） | 26,703 / 27,410（97.4%） |
+| 基字（IPA 音标） | 20,484 / 27,410（74.7%） |
+| 词目（中文，含繁体字） | 9,569 / 11,859（80.7%） |
+| 全自动（三项全过） | 4,220 / 11,859（35.6%） |
+
+- **强项是调符识别**（97.4%）；**短板在 IPA 音标的细小/特殊字形与繁体中文词目**，它们是主要拒识来源，也拉低了"三项全过"的联合通过率，是下一步主要改进方向。
+- 自动通过 ≠ 正确；未通过也不等于错，而是进入复核清单交人工处理。本工具定位是"自动为主、人工复核为辅"的初稿生产流程，不是无人值守的成品 OCR。
+- 以上数字来自单一示例词典、未经全量人工确权，不构成对其他书、字体或扫描质量的准确率承诺。
+
 ## 包含什么
 
 | 路径 | 内容 |
@@ -35,7 +50,7 @@ Windows / Python 3.13 实测；依赖版本见 `requirements.txt`。安装包已
 python -m pip install "dict-tone-ocr-kit @ git+https://github.com/nana-no-lab/dict-tone-ocr-kit.git"
 
 # 方式 B：从 GitHub Release 安装现成 wheel（不需要源码）
-python -m pip install https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/download/v0.1.0/dict_tone_ocr_kit-0.1.0-py3-none-any.whl
+python -m pip install https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/download/v0.1.1/dict_tone_ocr_kit-0.1.1-py3-none-any.whl
 
 dictocr --help
 ```
@@ -123,7 +138,7 @@ python -m unittest discover -s tests -v
 - **换一本书/另一种版式**：先按 `docs/SOP_换书与不同版式适配.md` 跑 3–5 页小样并决定是否校准；当前 profile 不是通用 OCR。
 - **换机器/换系统/Python 版本不同**：按 `docs/环境自检与跨平台适配SOP.md` 先运行 `doctor` 探测，再建匹配环境、装 `requirements.txt`、跑测试和两页小样；其他平台未验证，不假设兼容。
 - **发布前检查**：见 `docs/验收清单与报告.md` 与 `docs/数据版权与发布边界.md`。
-- **发布状态**：公开仓库 `https://github.com/nana-no-lab/dict-tone-ocr-kit`；Release `v0.1.0` 提供可直接安装的完整 wheel。已通过 17 项单元测试、从 wheel 在独立目录运行两页样例端到端验证与合成 PDF 渲染验证。尚未做整本干净重跑、其他操作系统验证；不是通用 OCR，换书前先做样例校准。
+- **发布状态**：公开仓库 `https://github.com/nana-no-lab/dict-tone-ocr-kit`；Release `v0.1.1` 提供可直接安装的完整 wheel。已通过 17 项单元测试、从 wheel 在独立目录运行两页样例端到端验证与合成 PDF 渲染验证。已完成全书重跑的实测（见 `docs/验收清单与报告.md`，混版成品，含已知局限，不作为未经人工确权的准确率承诺）；其他操作系统仍未验证。不是通用 OCR，换书或换扫描源前先按 `docs/SOP_换书与不同版式适配.md`（含第 7 节换高清扫描源实战经验）做样例校准。
 
 ## 许可证与数据边界
 - **代码与文档：MIT**（见 `LICENSE`）。

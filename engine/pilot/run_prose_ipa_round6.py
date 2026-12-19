@@ -28,9 +28,11 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
+import cv2
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -39,12 +41,57 @@ sys.path.insert(0, str(HERE.parent.parent / "ToneGlyph"))
 from prose_lines import load_gray
 from template_lib import ink_patch, load_template_bank
 from ipa_crosspage_method import decode_token, load_lexicon, VARIANTS
-from grapheme_templates import build_rime_bank, compose_candidate
+from grapheme_templates import build_rime_bank, compose_candidate, norm_raw
 from reading_labels import VISUAL_BASE
 from ipa_channel_gate import fuse_channels
 
 OUT = HERE / "output"
 DEBUG = HERE / "debug"
+
+# Opt-in new-scan calibration profile A1. Unset/other values keep the legacy decoder path intact.
+NEWSCAN_PROFILE = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "") in ("A1", "A2", "A3", "A4", "A5")
+NEWSCAN_A5 = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "") == "A5"
+NEWSCAN_BLUR_SIGMA = 0.9
+NEWSCAN_SHAPE_SIM = 0.90
+NEWSCAN_SHAPE_MARGIN = 0.15
+NEWSCAN_SHAPE_MIN_VOTES = 4
+NEWSCAN_RAW_ONLY_SUPPORT_SIM = 0.85
+
+
+def _reject_multiview(rec):
+    out = dict(rec)
+    out.update(status="拒识-待核", candidate="", method="reject-multiview",
+               reason="unblurred view accepted but smoothed view did not support it (failed multi-view consistency)")
+    return out
+
+
+def _a5_template_u_coda_guard(rec, comp, raw):
+    """A5: whole-template transfer must not turn an n-coda token into -u when 4+/5 raw
+    coarse variants end in n. Keep an independently accepted grapheme n-coda candidate;
+    otherwise abstain rather than emit a known-conflicting template transfer.
+    """
+    if not NEWSCAN_A5:
+        return rec
+    if rec.get("status") != "自动通过" or not str(rec.get("method", "")).startswith("page5-whole-template"):
+        return rec
+    cand = str(rec.get("candidate", ""))
+    if not cand.endswith("u"):
+        return rec
+    raws = [norm_raw(raw["variants"][k][0]) for k in VARIANTS]
+    n_votes = sum(1 for s in raws if s.endswith("n"))
+    if n_votes < 4:
+        return rec
+    out = dict(rec)
+    if comp.get("status") == "自动通过" and str(comp.get("candidate", "")).endswith("n"):
+        out.update(candidate=comp["candidate"], method="grapheme-compositional(onset+rime)",
+                   status="自动通过",
+                   reason="A5 template-u coda guard: raw coarse coda n %d/5; grapheme n-coda candidate %s used instead of template %s" % (
+                       n_votes, comp.get("candidate"), cand))
+        return out
+    out.update(candidate="", status="拒识-待核", method="reject-template-u-coda-n(A5)",
+               reason="A5 template-u coda guard: whole-template %s ends u but raw coarse coda n %d/5; grapheme channel did not auto-accept an n-coda candidate" % (
+                   cand, n_votes))
+    return out
 
 
 def build_rows(tokens_path=None, trim_path=None, probe_path=None, entries_path=None,
@@ -63,6 +110,7 @@ def build_rows(tokens_path=None, trim_path=None, probe_path=None, entries_path=N
     raws = {(r["no"], r["tok"]): r for r in json.load(open(probe_path, encoding="utf-8"))}
     allr = json.load(open(entries_path, encoding="utf-8"))
     pages = {}
+    blur_pages = {}
     rows = []
     for t in outj["tokens"]:
         key = (t["no"], t["tok"])
@@ -90,10 +138,62 @@ def build_rows(tokens_path=None, trim_path=None, probe_path=None, entries_path=N
         comp = compose_candidate(gray, derived, raw, rime_bank)
         if use_channel_gate:
             rec, gate = fuse_channels(rec, comp)
+            rec = _a5_template_u_coda_guard(rec, comp, raw)
         else:
             gate = {"gate": "", "template_overruled_candidate": "", "template_overruled_reason": ""}
             if rec["status"] != "自动通过" and comp.get("status") == "自动通过":
                 rec.update(candidate=comp["candidate"], method="grapheme-compositional(onset+rime)", status="自动通过", reason=comp["reason"])
+        decision = "legacy"
+        raw_status, raw_candidate = rec["status"], rec["candidate"]
+        b_status = b_candidate = ""; b_sim = ""; b_margin = ""
+        if NEWSCAN_PROFILE and use_channel_gate:
+            if n not in blur_pages:
+                blur_pages[n] = cv2.GaussianBlur(gray, (0, 0), NEWSCAN_BLUR_SIGMA)
+            gb = blur_pages[n]
+            patch_b = ink_patch(gb, x0, x1, a, b)
+            rec_b = decode_token(raw, patch_b, bank, lexidx, set(VISUAL_BASE))
+            comp_b = compose_candidate(gb, derived, raw, rime_bank)
+            rec_b, gate_b = fuse_channels(rec_b, comp_b)
+            rec_b = _a5_template_u_coda_guard(rec_b, comp_b, raw)
+            b_status, b_candidate = rec_b["status"], rec_b["candidate"]
+            b_sim, b_margin = comp_b.get("rime_sim", ""), comp_b.get("rime_margin", "")
+            r_auto = rec["status"] == "自动通过"
+            b_auto = rec_b["status"] == "自动通过"
+            b_ext = b_auto
+            shape_override = False
+            if (not b_auto and str(comp_b.get("reason", "")).startswith("rime shape hypothesis contradicts raw vowel class")
+                    and float(comp_b.get("rime_sim", 0) or 0) >= NEWSCAN_SHAPE_SIM
+                    and float(comp_b.get("rime_margin", 0) or 0) >= NEWSCAN_SHAPE_MARGIN
+                    and int(comp_b.get("onset_votes", 0) or 0) >= NEWSCAN_SHAPE_MIN_VOTES
+                    and comp_b.get("rime") and comp_b.get("onset") is not None):
+                b_ext = True; shape_override = True
+                rec_b_accepted = dict(rec_b)
+                cand = str(comp_b.get("onset") or "") + str(comp_b.get("rime"))
+                rec_b_accepted.update(status="自动通过", candidate=cand,
+                                      method="grapheme-compositional(onset+rime)+shape-override",
+                                      reason="smoothed-shape override: rime sim %.4f margin %.4f (>=%.2f/>=%.2f), onset votes %s; raw-vowel-class conflict tolerated by high shape confidence" % (
+                                          float(comp_b["rime_sim"]), float(comp_b["rime_margin"]), NEWSCAN_SHAPE_SIM, NEWSCAN_SHAPE_MARGIN, comp_b.get("onset_votes")))
+            else:
+                rec_b_accepted = rec_b
+            if r_auto and b_ext:
+                if rec["candidate"] == rec_b_accepted["candidate"]:
+                    decision = "both-agree"
+                else:
+                    decision = "conflict-prefer-raw"
+                    rec = dict(rec); rec["reason"] = rec.get("reason", "") + "；双视图分歧，保留未平滑原图候选"
+                comp = comp_b if False else comp
+            elif r_auto and not b_ext:
+                if float(comp_b.get("rime_sim", 0) or 0) >= NEWSCAN_RAW_ONLY_SUPPORT_SIM:
+                    decision = "raw-only-blur-supports-shape"
+                    rec = dict(rec); rec["reason"] = rec.get("reason", "") + "；平滑视图未自动通过但形状相似度支持原图候选"
+                else:
+                    decision = "raw-only-rejected-by-blur"
+                    rec = _reject_multiview(rec); comp = comp_b; gate = gate_b
+            elif (not r_auto) and b_ext:
+                decision = "blur-auto" if b_auto else "blur-shape-override"
+                rec = rec_b_accepted; comp = comp_b; gate = gate_b
+            else:
+                decision = "both-reject"
         rows.append({
             "entry_id": t["no"], "printed_page": t["page"], "col": t["col"], "tok": t["tok"],
             "a_y0": t["a"], "b_y1": t["b"], "tok_x0": t["tx0"], "tok_x1": t["tx1"],
@@ -118,6 +218,10 @@ def build_rows(tokens_path=None, trim_path=None, probe_path=None, entries_path=N
             "通道门控": gate["gate"],
             "被覆盖的模板候选": gate["template_overruled_candidate"],
             "通道门控说明": gate["template_overruled_reason"],
+            "多视图_原图状态": raw_status, "多视图_原图候选": raw_candidate,
+            "多视图_平滑状态": b_status, "多视图_平滑候选": b_candidate,
+            "多视图_平滑韵母相似度": b_sim, "多视图_平滑韵母优势": b_margin,
+            "多视图_决策": decision,
         })
     return rows
 

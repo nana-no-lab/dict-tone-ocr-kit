@@ -11,7 +11,7 @@ Reuses the table-page tone logic unchanged (tokens_generic.extract_tokens + Tone
 No thresholds, model weights or table-page behaviour are changed here.
 """
 from __future__ import annotations
-import argparse, csv, json, sys
+import argparse, csv, json, os, sys
 from collections import Counter, OrderedDict
 from pathlib import Path
 
@@ -24,6 +24,18 @@ from tokens_generic import extract_tokens, tokenize, is_tone_atom, GAP_SPLIT, TO
 OUT = HERE / "output"
 DEBUG = HERE / "debug"
 PAGES = (8, 9, 10, 11)
+# Opt-in profile for the high-resolution new scan. Default behavior (unset or any
+# other value) is byte-for-byte the legacy path used for the frozen old outputs.
+# A1: (1) drop tiny isolated specks before bracket/definition boundary analysis;
+#     (2) stop alternate-reading detection at the first tall/wide CJK glyph;
+#     (3) require CJK-like width when choosing the first definition glyph and
+#         allow a 66 px (instead of 60 px) gap between the first two definition glyphs.
+NEWSCAN_PROFILE_NAME = os.environ.get("DICTOCR_NEWSCAN_PROFILE", "")
+NEWSCAN_PROFILE = NEWSCAN_PROFILE_NAME in ("A1", "A2", "A3", "A4", "A5")
+BOUNDARY_PAIR_GAP = 66 if NEWSCAN_PROFILE else 60
+# Narrow tall strokes (e.g. the centre stroke of 小) are real definition fragments;
+# only isolated <=3px specks are dropped, so no width minimum is imposed here.
+BOUNDARY_MIN_DEF_WIDTH = 0
 
 
 def parse_pages(s):
@@ -110,6 +122,10 @@ def parse_headline(gray, line, col, entry_id, page, hx1_est=None, _force_ci=None
     """Return a head record for tokens_generic.extract_tokens + boundary evidence."""
     a, b, x0, x1 = line["y0"], line["y1"], line["x0"], line["x1"]
     cs = comps_in(gray, a, b, x0, x1)
+    if NEWSCAN_PROFILE:
+        # Drop tiny isolated specks once, before both boundary analysis and tone-atom
+        # assignment, so a 2x2 dirt dot after a tone mark cannot hide that tone.
+        cs = [c for c in cs if not (c[2] <= 3 and c[3] <= 3 and c[4] < 20)]
     gl = merge_glyphs(cs)
     rec = {"entry_id": entry_id, "page": page, "col": col, "line_id": line["line_id"],
            "y0": int(a), "y1": int(b), "line_x0": int(x0), "line_x1": int(x1),
@@ -169,6 +185,8 @@ def parse_headline(gray, line, col, entry_id, page, hx1_est=None, _force_ci=None
     alt_cut = None; alt_close_right = None
     for k in range(ci + 1, len(gl)):
         gx, gy, gw, gh, gar = gl[k]
+        if NEWSCAN_PROFILE and gh >= 22 and gw >= 14:
+            break  # first tall/wide glyph = definition text has started
         if not (4 <= gw <= 11 and gh >= 22):
             continue
         for m in range(k + 1, min(len(gl), k + 11)):
@@ -199,11 +217,11 @@ def parse_headline(gray, line, col, entry_id, page, hx1_est=None, _force_ci=None
     # Short CJK glyphs (e.g. 口 18x19, 小 split into 3 strokes, 比 split into 2) and the last IPA
     # letters (e.g. a tone glyph 10-17px before the definition) are handled by backtracking over
     # small fragments adjacent to the first tall CJK glyph.
-    tall = [k for k in range(ci + 1, len(gl)) if gl[k][3] >= 22
+    tall = [k for k in range(ci + 1, len(gl)) if gl[k][3] >= 22 and gl[k][2] >= BOUNDARY_MIN_DEF_WIDTH
             and (alt_close_right is None or gl[k][0] >= alt_close_right)]
     d0 = None
     for k in tall:
-        if any(0 < gl[m][0] - gl[k][0] <= 60 for m in tall if m > k):
+        if any(0 < gl[m][0] - gl[k][0] <= BOUNDARY_PAIR_GAP for m in tall if m > k):
             d0 = k; break
     if d0 is not None:
         dx = int(gl[d0][0]); j = d0 - 1
@@ -376,7 +394,11 @@ def run(write_json=True, pages=None, summary_path=None, lines_cache=None, struct
             src_desc = "pages %s renders, prose parser anchors only" % (",".join(str(p) for p in pages))
         json.dump({"policy": {"tone_model": "ToneGlyph (tone_glyph.pt), unchanged",
                               "tokenize_gap_split_px": GAP_SPLIT,
+                              "drop_narrow_no_tone_A4": NEWSCAN_PROFILE_NAME in ("A4", "A5"),
                               "tone_min_conf": TONE_MIN_CONF,
+                              "newscan_profile": NEWSCAN_PROFILE_NAME if NEWSCAN_PROFILE else "legacy",
+                              "boundary_pair_gap": BOUNDARY_PAIR_GAP,
+                              "boundary_min_def_width": BOUNDARY_MIN_DEF_WIDTH,
                               "source": src_desc},
                    "pages": {str(n): {k: v for k, v in Counter(t["tone_status"] for t in alltokens if t["page"] == n).items()} for n in pages},
                    "bounds": allbounds, "tokens": alltokens},

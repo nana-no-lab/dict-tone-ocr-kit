@@ -18,7 +18,7 @@ description: 调符识别驱动的中文方言词典正文 OCR：识别特殊印
    ```bash
    python -m pip install "dict-tone-ocr-kit @ git+https://github.com/nana-no-lab/dict-tone-ocr-kit.git"
    # 或从 GitHub Release 安装 wheel：
-   # python -m pip install https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/download/v0.1.0/dict_tone_ocr_kit-0.1.0-py3-none-any.whl
+   # python -m pip install https://github.com/nana-no-lab/dict-tone-ocr-kit/releases/download/v0.1.1/dict_tone_ocr_kit-0.1.1-py3-none-any.whl
    ```
 2. 准备使用者自己的书 PDF 或已渲染页面（原书数据不在安装包中）。不需要下载/克隆源码。
 3. 环境与输入检查（把路径换成实际路径；已有渲染页时用 `--pages-dir` 代替 `--pdf`）：
